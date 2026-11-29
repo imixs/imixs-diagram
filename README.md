@@ -115,6 +115,7 @@ ES modules need a web server; opening the files via `file://` does not work.
 | ----------------------------- | ------------------------------------------------------------------------------ |
 | `createDiagram(element, src)` | Creates the editor in `element`; throws if a BPMN file is rejected             |
 | `getBPMN()`                   | Current model as BPMN 2.0 XML, ready to be saved                               |
+| `loadBPMN(xml)`               | Replaces the model by a meta model in BPMN 2.0 XML, e.g. after the host changed it on the server; one undo step |
 | `getModel()`                  | Current model as plain JSON                                                    |
 | `validate()`                  | Open points and errors: `[{ id, severity: 'error' \| 'incomplete', message }]` |
 | `onChange(callback)`          | Called after every change of the model                                         |
@@ -123,7 +124,7 @@ ES modules need a web server; opening the files via `file://` does not work.
 | `undo()`, `redo()`            | Undoes / redoes the last change (also <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>) |
 | `setWorkflows(workflows)`     | Core workflows offered for the messages of events: `{ group: [message names] }` (also as option `workflows`) |
 
-The canvas fills the host element; the property panel floats above it. An optional third argument `{ propertyPanel: false }` disables the panel. `getBPMN()` applies to meta models only.
+The canvas fills the host element; the property panel floats above it. An optional third argument `{ propertyPanel: false }` disables the panel. `getBPMN()` and `loadBPMN()` apply to meta models only.
 
 ### BPMN files
 

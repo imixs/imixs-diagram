@@ -61,10 +61,14 @@ export function createDiagram(element, source, options = {}) {
     canvas.append(content);
 
     const model = new DiagramModel(data);
-    const errors = model.validate().filter(problem => problem.severity === 'error');
-    if (errors.length > 0) {
-        console.warn(`Imixs-Diagram: the loaded ${model.type} violates its rules`, errors);
-    }
+    // A loaded model is taken as it is, rule errors are only reported
+    const warnErrors = () => {
+        const errors = model.validate().filter(problem => problem.severity === 'error');
+        if (errors.length > 0) {
+            console.warn(`Imixs-Diagram: the loaded ${model.type} violates its rules`, errors);
+        }
+    };
+    warnErrors();
     const nodeLayer = new NodeLayer(nodeContainer, model);
     const edgeLayer = new EdgeLayer(svg, model, nodeLayer);
     let layout = null;
@@ -136,7 +140,7 @@ export function createDiagram(element, source, options = {}) {
         // Boxes that grow with their text need a new layout after property changes
         if (reason !== 'layout' && (reason !== 'properties' || profile.relayoutOnProperties)) {
             relayout();
-            if (reason === 'undo' || reason === 'redo') {
+            if (reason === 'undo' || reason === 'redo' || reason === 'replace') {
                 // The selection may be unchanged, but its values are not
                 propertyPanel?.show(editor.selection);
             }
@@ -212,6 +216,20 @@ export function createDiagram(element, source, options = {}) {
          * events, as { group: [message names] }, e.g. after loading them from the server.
          */
         setWorkflows: workflows => propertyPanel?.setWorkflows(workflows),
+
+        /**
+         * Replaces the model by a meta model in BPMN 2.0 XML, e.g. after the host
+         * changed it on the server. The replacement can be undone.
+         *
+         * @throws {Error} if the BPMN file is rejected; the model stays unchanged
+         */
+        loadBPMN: xml => {
+            if (!profile.bpmn) {
+                throw new Error('BPMN import is only available for meta models.');
+            }
+            model.replace(fromBPMN(xml));
+            warnErrors();
+        },
 
         /** Undoes the last change; returns false if there is nothing to undo. */
         undo: () => model.undo(),

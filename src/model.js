@@ -47,10 +47,7 @@ export class DiagramModel extends EventTarget {
         if (!this.#kind) {
             throw new Error(`Unknown diagram type: ${this.type}`);
         }
-        this.properties = { ...data.properties };
-        this.nodes = (data.nodes || []).map(node => ({ ...node, properties: node.properties || {} }));
-        this.edges = (data.edges || []).map(edge => ({ ...edge, properties: edge.properties || {} }));
-        this.#assignImixsIds();
+        this.#load(data);
     }
 
     #kind;
@@ -289,6 +286,25 @@ export class DiagramModel extends EventTarget {
         this.#fireChange('properties', target);
     }
 
+    /**
+     * Replaces the whole model, e.g. with a model the host changed on the
+     * server. The replacement is one undo step. Fires a change event with
+     * reason 'replace'.
+     *
+     * @param {object} data - plain JSON model of the same diagram type
+     * @throws {Error} if the diagram type differs
+     */
+    replace(data) {
+        const type = data.type || 'metamodel';
+        if (type !== this.type) {
+            throw new Error(`Cannot replace a ${this.type} model with a ${type} model`);
+        }
+        this.#record(this.#snapshot());
+        this.#lastProperty = null;
+        this.#load(data);
+        this.#fireChange('replace', null);
+    }
+
     /** Returns true if there is a change to undo. */
     canUndo() {
         return this.#undoStack.length > 0;
@@ -437,6 +453,15 @@ export class DiagramModel extends EventTarget {
     }
 
     // ---- Helpers --------------------------------------------------------
+
+    /** Takes over a copy of plain JSON data, so the caller keeps its own objects. */
+    #load(data) {
+        const copy = structuredClone(data);
+        this.properties = { ...copy.properties };
+        this.nodes = (copy.nodes || []).map(node => ({ ...node, properties: node.properties || {} }));
+        this.edges = (copy.edges || []).map(edge => ({ ...edge, properties: edge.properties || {} }));
+        this.#assignImixsIds();
+    }
 
     /** Numbers the engine needs (meta model: processid, activityid). */
     #assignImixsIds() {

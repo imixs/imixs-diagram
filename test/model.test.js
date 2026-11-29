@@ -352,3 +352,47 @@ test('operations of another diagram type do not apply', () => {
     assert.equal(chart.addChild('n1').properties.name, 'New Unit');
     assert.equal(chart.getNode('n1').properties.processid, undefined);
 });
+
+test('replace exchanges the whole model as one undo step', () => {
+    const model = new DiagramModel(newModel());
+    const reasons = [];
+    model.addEventListener('change', event => reasons.push(event.detail.reason));
+
+    // a changed copy, e.g. returned by the server
+    const changed = new DiagramModel(newModel());
+    const task = changed.nodes.find(node => node.type === 'task');
+    changed.deleteNode(changed.getOutgoing(task.id)[0].target);
+    const order = changed.appendTask(task.id);
+    changed.setProperty(order.id, 'name', 'Order');
+    changed.appendEnd(order.id);
+    const data = changed.toJSON();
+    // ids for the engine are assigned on replace, even if missing
+    data.nodes.forEach(node => delete node.properties.processid);
+
+    model.replace(data);
+    assert.deepEqual(reasons, ['replace']);
+    assert.ok(model.nodes.some(node => node.properties.name === 'Order'));
+    assert.ok(model.nodes.filter(node => node.type === 'task').every(node => node.properties.processid));
+    assert.deepEqual(model.validate(), []);
+
+    assert.equal(model.undo(), true);
+    assert.ok(!model.nodes.some(node => node.properties.name === 'Order'));
+    assert.equal(model.redo(), true);
+    assert.ok(model.nodes.some(node => node.properties.name === 'Order'));
+});
+
+test('replace rejects a model of another diagram type', () => {
+    const model = new DiagramModel(newModel());
+    assert.throws(() => model.replace({ type: 'orgchart', nodes: [], edges: [] }), /Cannot replace/);
+    assert.equal(model.canUndo(), false);
+});
+
+test('replace keeps no references to the data of the caller', () => {
+    const model = new DiagramModel(newModel());
+    const data = newModel();
+    model.replace(data);
+    data.nodes[0].properties.name = 'Changed by the caller';
+    data.nodes.push({ id: 'x', type: 'task', properties: {} });
+    assert.equal(model.nodes[0].properties.name, 'Start');
+    assert.equal(model.getNode('x'), undefined);
+});
