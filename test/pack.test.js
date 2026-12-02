@@ -72,3 +72,22 @@ test('enclose returns a circle around all circles that is not much larger than n
     assert.ok(Math.abs(circle.x) < 0.5 && Math.abs(circle.y) < 0.5);
     assert.ok(circle.r >= 20 && circle.r < 20.5);
 });
+
+test('a parent with a single child keeps a clickable ring around it', () => {
+    const { circles } = computePackLayout(['p', 'c'].map(node), [edge('p', 'c')]);
+    const parent = circles.get('p');
+    const child = circles.get('c');
+    const ring = parent.r - (distance(parent, child) + child.r);
+    assert.ok(ring >= 24, `ring ${ring}`);
+    assert.ok(child.r / parent.r <= 0.62, `share ${child.r / parent.r}`);
+});
+
+test('large parents keep their relative padding', () => {
+    const kids = Array.from({ length: 12 }, (_, i) => 'k' + i);
+    const { circles } = computePackLayout(['p', ...kids].map(node), kids.map(kid => edge('p', kid)));
+    const parent = circles.get('p');
+    const outer = Math.max(...kids.map(kid => distance(parent, circles.get(kid)) + circles.get(kid).r));
+    // 12 % of the parent radius is wider than the minimal ring here
+    assert.ok(parent.r - outer > 24);
+    assert.ok(Math.abs(outer / parent.r - 0.88) < 0.02);
+});

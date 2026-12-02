@@ -5,16 +5,18 @@
  * One bubble is the focus: the camera shows it filling the screen, its
  * sub-skills are labeled, deeper levels are visible as small bubbles. The
  * top-level skills are always labeled, so their names help orientation.
- *  - Click on a bubble with sub-skills: zoom into it.
- *  - Click on a leaf inside the focus: select it as target of the toolbar.
- *  - Click on the focused bubble itself or on the background, or Esc:
- *    zoom out one level.
- *  - Click on a deeper leaf: zoom to its parent so it becomes readable.
- *  - The breadcrumb shows the path from the root and jumps to any level.
  *
- * The toolbar below the breadcrumb works on the target: the selected leaf,
- * or the focused bubble if no leaf is selected. Skills created in this
- * session are marked as unfinished, as in the org chart.
+ * One rule for every click: the clicked skill becomes the target (white
+ * border) and the toolbar works on it.
+ *  - A skill with sub-skills is also zoomed into.
+ *  - A deeper leaf also zooms to its parent, so it becomes readable.
+ *  - The focused bubble itself is selected, not left.
+ *  - Zoom out: click on the background (the space around the top-level
+ *    skills), Esc or the breadcrumb.
+ *
+ * Without a clicked skill the focused bubble is the target, also marked
+ * white. Skills created in this session are marked as unfinished, as in
+ * the org chart.
  *
  * Focus, selection and the marks are pure view state, not stored in the model.
  */
@@ -63,13 +65,15 @@ export class BubbleNavigator {
      *
      * @param {string} id - node id
      * @param {boolean} [animate] - smooth camera move (default true)
+     * @param {string|null} [selected] - target of the toolbar inside the new focus
+     *   (default: none, the focus itself is the target)
      */
-    focusOn(id, animate = true) {
+    focusOn(id, animate = true, selected = null) {
         if (!this.getLayout().circles.has(id)) {
             return;
         }
         this.focus = id;
-        this.selected = null;
+        this.selected = selected;
         this.animateCamera = animate;
         this.render();
     }
@@ -97,6 +101,8 @@ export class BubbleNavigator {
         if (this.selected && !this.model.getNode(this.selected)) {
             this.selected = null;
         }
+        // The toolbar works on the target; it is always marked
+        const target = this.selected || this.focus;
         for (const node of this.model.nodes) {
             const element = this.nodeLayer.getElement(node.id);
             const isFocus = node.id === this.focus;
@@ -104,7 +110,7 @@ export class BubbleNavigator {
             // Labeled: the focus, its sub-skills and always the top-level skills (orientation)
             element?.classList.toggle('is-labelled',
                 isFocus || parents.get(node.id) === this.focus || depths.get(node.id) === 1);
-            element?.classList.toggle('is-target', node.id === this.selected);
+            element?.classList.toggle('is-target', node.id === target);
             element?.classList.toggle('is-incomplete', this.newSkills.has(node.id));
         }
         this.#renderPath();
@@ -216,23 +222,26 @@ export class BubbleNavigator {
             return;
         }
         const element = event.target.closest('.imixs-node');
-        if (!element) {
+        const { parents } = this.getLayout();
+        const id = element?.dataset.id;
+        // The background and the invisible root are the space around the skills
+        if (!id || !parents.has(id)) {
             this.zoomOut();
             return;
         }
-        const id = element.dataset.id;
-        const { parents } = this.getLayout();
+        // Every click selects the clicked skill; the camera follows if needed
         const hasChildren = [...parents.values()].includes(id);
         if (id === this.focus) {
-            this.zoomOut();
+            this.selected = id;
+            this.render();
         } else if (hasChildren) {
-            this.focusOn(id);
+            this.focusOn(id, true, id);
         } else if (parents.get(id) === this.focus) {
             this.selected = id;
             this.render();
         } else {
             // A leaf deeper inside: show its parent so it becomes readable
-            this.focusOn(parents.get(id));
+            this.focusOn(parents.get(id), true, id);
         }
     }
 }

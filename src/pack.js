@@ -4,7 +4,8 @@
  * Every node is a circle; the children of a node are packed as smaller
  * circles inside it, so the hierarchy is shown by nesting instead of edges.
  * Leaves have a fixed radius, a parent is as large as it must be to hold
- * its children, so the size only depends on the number of sub-skills.
+ * its children plus a ring that stays clickable, so the size only depends
+ * on the number of sub-skills.
  *
  * Packing of siblings: circles are placed one after the other, largest
  * first, each one touching two already placed circles, at the free
@@ -24,6 +25,13 @@ const GAP = 8;
 
 /** Space between the children and the border of their parent, relative to the parent radius. */
 const PADDING = 0.12;
+
+/**
+ * Minimal space between the children and the border of their parent. With
+ * one or two children the relative padding alone leaves only a thin ring,
+ * which can hardly be clicked.
+ */
+const MIN_RING = 24;
 
 /** Distance between the canvas border and the root circle. */
 const MARGIN = 40;
@@ -64,7 +72,7 @@ export function computePackLayout(nodes, edges) {
         kids.forEach(child => measure(child, depth + 1));
         const circles = packSiblings(kids.map(child => ({ id: child, r: radius.get(child) })));
         const enclosing = enclose(circles);
-        const r = enclosing.r / (1 - PADDING);
+        const r = Math.max(enclosing.r / (1 - PADDING), enclosing.r + MIN_RING);
         radius.set(id, r);
         offsets.set(id, new Map(circles.map(c => [c.id, { x: c.x - enclosing.x, y: c.y - enclosing.y }])));
     };
