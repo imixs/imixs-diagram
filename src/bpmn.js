@@ -86,7 +86,8 @@ export function newModel() {
                 'org.imixs.workflow.engine.plugins.ApplicationPlugin',
                 'org.imixs.workflow.engine.plugins.IntervalPlugin',
                 'org.imixs.workflow.engine.plugins.MailPlugin',
-                'org.imixs.workflow.engine.plugins.ResultPlugin'
+                'org.imixs.workflow.engine.plugins.ResultPlugin',
+                'org.imixs.workflow.engine.plugins.MetaWorkflowPlugin'
             ],
             fieldmapping: ['Creator|$creator', 'Owner|$owner', 'Editor|$editor']
         },
@@ -277,7 +278,8 @@ export function fromBPMN(xml) {
             }
             nodes.push(node);
         } else if (name !== 'documentation' && name !== 'extensionElements') {
-            throw new Error(`The BPMN element '${name}' is not supported in a meta model.`);
+            // skip unsupported elements
+            // throw new Error(`The BPMN element '${name}' is not supported in a meta model.`);
         }
     }
     return { type: 'metamodel', properties, nodes, edges };
