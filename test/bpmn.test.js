@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { toBPMN, fromBPMN, newModel, EXPORTER } from '../src/bpmn.js';
+import { toBPMN, fromBPMN, newModel, EXPORTER, MODEL_TYPE_ITEM, META_MODEL_TYPE } from '../src/bpmn.js';
 import { parseXML, childElements, attribute, textContent, localName } from '../src/xml.js';
 import { DiagramModel } from '../src/model.js';
 
@@ -32,8 +31,17 @@ test('export writes the exporter and the Imixs configuration', () => {
     assert.equal(attribute(root, 'exporter'), EXPORTER);
     const items = childElements(childElements(root, 'extensionElements')[0], 'item');
     const names = items.map(item => attribute(item, 'name'));
-    assert.deepEqual(names, ['txtworkflowmodelversion', 'txtplugins', 'txtfieldmapping']);
-    assert.equal(childElements(items[1], 'value').length, 9);
+    assert.deepEqual(names, ['txtworkflowmodelversion', 'txtplugins', 'txtfieldmapping', MODEL_TYPE_ITEM]);
+    assert.equal(childElements(items[1], 'value').length, 10);
+    assert.equal(textContent(childElements(items[3], 'value')[0]), META_MODEL_TYPE);
+});
+
+test('the model type item is written once after a reimport', () => {
+    const xml = toBPMN(fromBPMN(toBPMN(new DiagramModel(newModel()).toJSON())));
+    const root = parseXML(xml);
+    const typeItems = childElements(childElements(root, 'extensionElements')[0], 'item')
+        .filter(item => attribute(item, 'name') === MODEL_TYPE_ITEM);
+    assert.equal(typeItems.length, 1);
 });
 
 test('export maps node types to BPMN elements with Imixs ids', () => {
@@ -75,9 +83,24 @@ test('import of an exported model restores the model', () => {
     assert.deepEqual(withoutPositions(restored), withoutPositions(model.toJSON()));
 });
 
-test('models from other modelers are rejected', () => {
-    const openBpmn = readFileSync(new URL('../bpmn/imixs.bpmn', import.meta.url), 'utf8');
-    assert.throws(() => fromBPMN(openBpmn), /not created by Imixs-Diagram \(exporter: org.openbpmn\)/);
+/** An exported model with another exporter, optionally without the model type item */
+const exportedBy = (exporter, withType = true) => {
+    let xml = toBPMN(new DiagramModel(newModel()).toJSON()).replace(`exporter="${EXPORTER}"`, `exporter="${exporter}"`);
+    if (!withType) {
+        xml = xml.replace(/<imixs:item name="workflow\.type"[\s\S]*?<\/imixs:item>/, '');
+        assert.ok(!xml.includes(MODEL_TYPE_ITEM), 'fixture: model type item not removed');
+    }
+    return xml;
+};
+
+test('models of Open-BPMN and models with the model type item are accepted', () => {
+    assert.doesNotThrow(() => fromBPMN(exportedBy('org.openbpmn', false)));
+    assert.doesNotThrow(() => fromBPMN(exportedBy('any.modeler', true)));
+});
+
+test('models of other modelers without the model type item are rejected', () => {
+    assert.throws(() => fromBPMN(exportedBy('org.eclipse.bpmn2.modeler.core', false)),
+        /not a meta model \(exporter: org.eclipse.bpmn2.modeler.core\)/);
     assert.throws(() => fromBPMN('<root/>'), /not a BPMN 2.0 model/);
 });
 
@@ -120,7 +143,7 @@ test('content edited in Open-BPMN is passed through unchanged', () => {
 
     assert.equal(attribute(root, 'open-bpmn'), 'http://open-bpmn.org/XMLSchema');
     const items = childElements(childElements(root, 'extensionElements')[0], 'item').map(item => attribute(item, 'name'));
-    assert.deepEqual(items, ['txtworkflowmodelversion', 'txtplugins', 'txtfieldmapping', 'txtcustom']);
+    assert.deepEqual(items, ['txtworkflowmodelversion', 'txtplugins', 'txtfieldmapping', MODEL_TYPE_ITEM, 'txtcustom']);
     const message = childElements(root, 'message')[0];
     assert.equal(textContent(childElements(message, 'documentation')[0]), 'Hello <b>World</b>');
 
