@@ -144,6 +144,16 @@ export class DiagramModel extends EventTarget {
     }
 
     /**
+     * Inserts an init event between the start and its first task. Only
+     * needed if the process is started from outside (e.g. by a core
+     * process); deleting it connects the start to the task again.
+     * Returns the new event or null.
+     */
+    addInitEvent(startId) {
+        return this.#apply('addInitEvent', startId);
+    }
+
+    /**
      * Makes a task without successor the final state: task → end.
      * Returns the new end or null.
      */

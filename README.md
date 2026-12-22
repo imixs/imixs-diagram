@@ -57,7 +57,7 @@ Imixs-Workflow is an event-driven BPMN engine. A **task** is a state of a workfl
 
 | Element                | Successor                                                       |
 | ---------------------- | --------------------------------------------------------------- |
-| Start                  | exactly one event (the init event)                              |
+| Start                  | exactly one task, or an init event leading to a task            |
 | Task                   | at most one: an event, a gateway, or an end (= final state)     |
 | Gateway after a task   | every branch leads to an event                                  |
 | Event                  | exactly one task (the same task = no state change) or a gateway |
@@ -65,10 +65,13 @@ Imixs-Workflow is an event-driven BPMN engine. A **task** is a state of a workfl
 
 Several events of one gateway may lead to the same task, e.g. "Approve with e-mail" and "Approve without e-mail".
 
+A new model starts with start → task, without init event: the user opens the form of the first task, and the first event the user processes there creates the instance. An init event is only needed if the process is started from outside; deleting it connects the start to its task again.
+
 ### Modeling actions
 
 | Selected            | Actions                                                                                                   |
 | ------------------- | --------------------------------------------------------------------------------------------------------- |
+| Start               | `+ Init Event` (only needed if the process is started from outside, e.g. by a core process)               |
 | Task                | `+ Task` (event + task), `+ Condition` (event + conditional gateway), `+ Gateway`, `+ End`, `Connect to…` |
 | Event               | `+ Task`, `+ Condition`, `Connect to…`                                                                    |
 | Gateway after task  | `+ Event`, `Connect to…`                                                                                  |
@@ -129,9 +132,9 @@ The canvas fills the host element; the property panel floats above it. An option
 ### BPMN files
 
 - Files are written with `exporter="imixs.meta.diagram"` and the Imixs item `workflow.type=meta` in the definitions. The Imixs engine distinguishes meta models from core models by this item only, not by the exporter. On import, a file is accepted if it carries `workflow.type=meta` or was written by Imixs-Diagram or Open-BPMN (`exporter="org.openbpmn"`); a model created in Open-BPMN becomes a meta model when it is saved here. Other BPMN files are rejected with a clear message.
-- On import, the diagram interchange (DI) is ignored and the automatic layout is applied. On export, DI is generated with the default sizes of Open-BPMN.
+- On import, the diagram interchange (DI) of our elements is ignored and the automatic layout is applied. On export, DI is generated with the default sizes of Open-BPMN. Shapes and edges of passed through elements (e.g. a form `dataObject` added in Open-BPMN, its `association`, messages) are kept unchanged, so they stay visible and editable in Open-BPMN.
 - Unknown attributes, `extensionElements` content and unknown child elements of every element, as well as further namespaces, `imixs:item`s and root elements such as `bpmn2:message`, are passed through unchanged.
-- Flow elements a meta model does not know (e.g. a parallel gateway) and models with several processes are rejected.
+- Flow elements a meta model does not know (e.g. a parallel gateway, a sub process, a user task) and models with several processes are rejected. Data objects, associations, text annotations and other non-flow elements are passed through.
 
 ### Theming
 

@@ -20,8 +20,19 @@ test('a minimal Imixs model is valid', () => {
     assert.deepEqual(validate(nodes, edges), []);
 });
 
-test('start must be followed by an event', () => {
-    const errors = validate([node('s', 'start'), node('t1', 'task')], [edge('s', 't1')]);
+test('start may be followed directly by a task (no init event)', () => {
+    const problems = validate([node('s', 'start'), node('t1', 'task'), node('end', 'end')],
+        [edge('s', 't1'), edge('t1', 'end')]);
+    assert.deepEqual(problems, []);
+});
+
+test('start must be followed by exactly one task or init event', () => {
+    for (const type of ['end', 'gateway']) {
+        const errors = validate([node('s', 'start'), node('x', type)], [edge('s', 'x')]);
+        assert.ok(ids(errors).includes('s'), type);
+    }
+    const errors = validate([node('s', 'start'), node('t1', 'task'), node('t2', 'task')],
+        [edge('s', 't1'), edge('s', 't2')]);
     assert.ok(ids(errors).includes('s'));
 });
 

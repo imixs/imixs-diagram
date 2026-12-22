@@ -5,9 +5,12 @@
  * transition between tasks is an intermediate catch event. A model is
  * valid if it follows these rules:
  *
- *  - start:   exactly one per model, followed by exactly one event (init event)
+ *  - start:   exactly one per model, followed by exactly one task, or by an
+ *             init event that leads to a task (only needed if the process is
+ *             started from outside, e.g. by a core process). A new instance
+ *             is created by the first event processed in the first task.
  *  - event:   exactly one incoming flow, followed by exactly one task or gateway
- *  - task:    reached from an event or a conditional gateway; followed by
+ *  - task:    reached from the start, an event or a conditional gateway; followed by
  *             at most one element: an event, a gateway or an end
  *  - gateway: exactly one incoming flow and at least one branch.
  *             After a task, every branch leads to an event.
@@ -54,8 +57,8 @@ export function validate(nodes, edges) {
         const to = targets(node.id);
         switch (node.type) {
             case 'start':
-                if (from.length > 0 || to.length !== 1 || to[0] !== 'event') {
-                    error(node.id, 'start must be followed by exactly one event');
+                if (from.length > 0 || to.length !== 1 || (to[0] !== 'task' && to[0] !== 'event')) {
+                    error(node.id, 'start must be followed by exactly one task or init event');
                 }
                 break;
             case 'event':
@@ -69,8 +72,8 @@ export function validate(nodes, edges) {
                 }
                 break;
             case 'task':
-                if (from.length === 0 || from.some(type => type !== 'event' && type !== 'gateway')) {
-                    error(node.id, 'task must be reached from an event or a conditional gateway');
+                if (from.length === 0 || from.some(type => !['start', 'event', 'gateway'].includes(type))) {
+                    error(node.id, 'task must be reached from the start, an event or a conditional gateway');
                 }
                 if (to.length > 1 || to.some(type => !['event', 'gateway', 'end'].includes(type))) {
                     error(node.id, 'task must be followed by at most one event, gateway or end');

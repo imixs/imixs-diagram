@@ -55,6 +55,9 @@ const METAMODEL = {
         deleteSubtree: false,
         markNew: false,
         nodeActions: {
+            start: [
+                ['+ Init Event', 'Add an init event, only needed to start this process from outside (e.g. by a core process)', 'addInitEvent']
+            ],
             task: [
                 ['+ Task', 'Add an event and a new task', 'appendTask'],
                 ['+ Condition', 'Add an event with a conditional gateway', 'addConditionalGateway'],

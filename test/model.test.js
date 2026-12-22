@@ -180,7 +180,39 @@ test('an event can be deleted only if nothing behind it gets lost', () => {
     const gateway = model.addGateway('n3');
     const event = model.addEvent(gateway.id);
     assert.ok(model.deleteNode(event.id));
-    assert.equal(model.deleteNode('n2'), false);
+    // An event behind the gateway's only remaining branch still holds its task
+    const branch = model.getOutgoing(gateway.id)[0].target;
+    model.appendTask(branch);
+    assert.equal(model.deleteNode(branch), false);
+});
+
+test('a new model has no init event', () => {
+    const model = new DiagramModel(newModel());
+    assert.deepEqual(shape(model), ['start>task', 'task>end']);
+    assert.deepEqual(model.validate(), []);
+    assert.equal(model.getNode('n2').properties.processid, 100);
+});
+
+test('addInitEvent inserts an init event between start and task, deleting it connects them again', () => {
+    const model = new DiagramModel(newModel());
+    const event = model.addInitEvent('n1');
+    assert.deepEqual(shape(model), ['start>event', 'task>end', 'event>task']);
+    assert.equal(event.properties.activityid, 10);
+    assertNoErrors(model);
+    // Only one init event
+    assert.equal(model.canApply('addInitEvent', 'n1'), false);
+
+    assert.ok(model.deleteNode(event.id));
+    assert.deepEqual(shape(model), ['start>task', 'task>end']);
+    assertNoErrors(model);
+});
+
+test('a task can be inserted between start and first task', () => {
+    const model = new DiagramModel(newModel());
+    const task = model.insertTask('e1');
+    assert.ok(task);
+    assert.equal(model.getOutgoing('n1')[0].target, task.id);
+    assertNoErrors(model);
 });
 
 test('start and gateways with several branches cannot be deleted', () => {

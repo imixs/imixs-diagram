@@ -60,7 +60,9 @@ const operations = {
         const task = tx.createNode('task');
         const event = tx.createNode('event');
         const target = edge.target;
-        if (tx.typeOf(edge.source) === 'event' || isConditionalGateway(tx.model, edge.source)) {
+        const source = tx.typeOf(edge.source);
+        const startToTask = source === 'start' && tx.typeOf(target) === 'task';
+        if (startToTask || source === 'event' || isConditionalGateway(tx.model, edge.source)) {
             // The source must be followed by a task: source → new task → event → target
             edge.target = task.id;
             tx.createEdge(task.id, event.id);
@@ -154,6 +156,20 @@ const operations = {
         return gateway;
     },
 
+    /** Inserts an init event between the start and its task (start from outside). */
+    addInitEvent(tx, startId) {
+        const out = tx.outgoing(startId);
+        if (tx.typeOf(startId) !== 'start' || !out || tx.typeOf(out.target) !== 'task') {
+            return null;
+        }
+        const event = tx.createNode('event');
+        event.properties.name = 'Create';
+        const task = out.target;
+        out.target = event.id;
+        tx.createEdge(event.id, task);
+        return event;
+    },
+
     appendEnd(tx, taskId) {
         if (tx.typeOf(taskId) !== 'task' || tx.outgoing(taskId)) {
             return null;
@@ -217,6 +233,12 @@ const operations = {
             if (incoming && outgoing.length === 1) {
                 incoming.target = outgoing[0].target;
             }
+            tx.removeNodes([id]);
+            return node;
+        }
+        if (node.type === 'event' && tx.typeOf(model.getIncoming(id)[0]?.source) === 'start' && outgoing.length === 1) {
+            // The init event: the start is connected to its task again
+            model.getIncoming(id)[0].target = outgoing[0].target;
             tx.removeNodes([id]);
             return node;
         }

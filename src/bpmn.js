@@ -81,7 +81,9 @@ const DI_SIZES = {
 
 /**
  * Returns the JSON model of a new meta model:
- * start → init event → task → end, with the default Imixs configuration.
+ * start → task → end, with the default Imixs configuration. There is no
+ * init event: the first event the user processes in the task creates the
+ * instance (an init event is only needed for a start from outside).
  */
 export function newModel() {
     return {
@@ -106,14 +108,12 @@ export function newModel() {
         },
         nodes: [
             { id: 'n1', type: 'start', x: 0, y: 0, properties: { name: 'Start' } },
-            { id: 'n2', type: 'event', x: 0, y: 0, properties: { name: 'Create' } },
-            { id: 'n3', type: 'task', x: 0, y: 0, properties: { name: 'Task' } },
-            { id: 'n4', type: 'end', x: 0, y: 0, properties: { name: 'End' } }
+            { id: 'n2', type: 'task', x: 0, y: 0, properties: { name: 'Task' } },
+            { id: 'n3', type: 'end', x: 0, y: 0, properties: { name: 'End' } }
         ],
         edges: [
             { id: 'e1', source: 'n1', target: 'n2', properties: {} },
-            { id: 'e2', source: 'n2', target: 'n3', properties: {} },
-            { id: 'e3', source: 'n3', target: 'n4', properties: {} }
+            { id: 'e2', source: 'n2', target: 'n3', properties: {} }
         ]
     };
 }
@@ -194,7 +194,7 @@ export function toBPMN(model) {
         ...(extras.elements || []),
         ...messages,
         process,
-        diagramInterchange(model, processId)
+        diagramInterchange(model, processId, extras.di || [])
     ]);
     return serializeXML(definitions);
 }
@@ -294,13 +294,49 @@ export function fromBPMN(xml) {
                 readEventMessages(node.properties, messageNames);
             }
             nodes.push(node);
-        } else if (name !== 'documentation' && name !== 'extensionElements') {
-            // skip unsupported elements
-            // throw new Error(`The BPMN element '${name}' is not supported in a meta model.`);
+        } else if (UNSUPPORTED_FLOW_ELEMENTS.includes(name)) {
+            // Other elements (forms, data, annotations) are passed through with the process
+            throw new Error(`The BPMN element '${name}' is not supported in a meta model.`);
         }
+    }
+
+    // Diagram interchange: ours is generated, the shapes and edges of passed through
+    // elements (e.g. a form data object, its association, messages) are kept as they are
+    const own = new Set([attribute(process, 'id'), ...nodes.map(node => node.id), ...edges.map(edge => edge.id)]);
+    const planes = childElements(root, 'BPMNDiagram').flatMap(diagram => childElements(diagram, 'BPMNPlane'));
+    const shapeOf = new Map(planes.flatMap(plane => childElements(plane))
+        .map(child => [attribute(child, 'id'), attribute(child, 'bpmnElement')]));
+    // An edge to one of our elements refers to the shape id we generate
+    const ownShape = id => own.has(shapeOf.get(id)) ? `BPMNShape_${shapeOf.get(id)}` : id;
+    const di = planes.flatMap(plane => childElements(plane))
+        .filter(child => !own.has(attribute(child, 'bpmnElement')))
+        .map(child => {
+            const attributes = { ...child.attributes };
+            for (const key of Object.keys(attributes)) {
+                if (localName(key) === 'sourceElement' || localName(key) === 'targetElement') {
+                    attributes[key] = ownShape(attributes[key]);
+                }
+            }
+            return { ...child, attributes };
+        });
+    if (di.length > 0) {
+        properties.bpmn = { ...properties.bpmn, di };
     }
     return { type: 'metamodel', properties, nodes, edges };
 }
+
+/**
+ * Flow elements of BPMN that a meta model does not support. They are rejected
+ * on import, because sequence flows to them could not be shown or edited.
+ * All other unknown elements of the process (data objects, associations,
+ * text annotations, …) are passed through unchanged.
+ */
+const UNSUPPORTED_FLOW_ELEMENTS = [
+    'parallelGateway', 'inclusiveGateway', 'eventBasedGateway', 'complexGateway',
+    'subProcess', 'adHocSubProcess', 'transaction', 'callActivity',
+    'userTask', 'serviceTask', 'scriptTask', 'manualTask', 'sendTask', 'receiveTask', 'businessRuleTask',
+    'intermediateThrowEvent', 'boundaryEvent'
+];
 
 /** Attributes of flow nodes and sequence flows handled by this module (local names). */
 const ELEMENT_ATTRIBUTES = ['id', 'name', 'sourceRef', 'targetRef', 'processid', 'activityid', 'gatewayDirection'];
@@ -464,9 +500,10 @@ function compact(object) {
 
 /**
  * Generates the BPMN diagram interchange (shapes and edge waypoints) from
- * the auto layout, using the default sizes of Open-BPMN.
+ * the auto layout, using the default sizes of Open-BPMN. The kept DI of
+ * passed through elements is appended unchanged.
  */
-function diagramInterchange(model, processId) {
+function diagramInterchange(model, processId, kept) {
     const typeOf = id => model.nodes.find(node => node.id === id).type;
     const layout = computeLayout(model.nodes, model.edges, id => DI_SIZES[typeOf(id)]);
     const bounds = id => ({ ...layout.positions.get(id), ...DI_SIZES[typeOf(id)] });
@@ -496,7 +533,7 @@ function diagramInterchange(model, processId) {
     });
 
     return element('bpmndi:BPMNDiagram', { id: 'BPMNDiagram_1', name: 'Imixs-Diagram' }, [
-        element('bpmndi:BPMNPlane', { bpmnElement: processId, id: 'BPMNPlane_1' }, [...shapes, ...edges])
+        element('bpmndi:BPMNPlane', { bpmnElement: processId, id: 'BPMNPlane_1' }, [...shapes, ...edges, ...kept])
     ]);
 }
 

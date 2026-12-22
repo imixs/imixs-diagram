@@ -4,9 +4,25 @@ import { toBPMN, fromBPMN, newModel, EXPORTER, MODEL_TYPE_ITEM, META_MODEL_TYPE 
 import { parseXML, childElements, attribute, textContent, localName } from '../src/xml.js';
 import { DiagramModel } from '../src/model.js';
 
+/** The former new model, with an init event: start n1 → event n2 → task n3 → end n4 */
+const withInitEvent = () => ({
+    ...newModel(),
+    nodes: [
+        { id: 'n1', type: 'start', x: 0, y: 0, properties: { name: 'Start' } },
+        { id: 'n2', type: 'event', x: 0, y: 0, properties: { name: 'Create' } },
+        { id: 'n3', type: 'task', x: 0, y: 0, properties: { name: 'Task' } },
+        { id: 'n4', type: 'end', x: 0, y: 0, properties: { name: 'End' } }
+    ],
+    edges: [
+        { id: 'e1', source: 'n1', target: 'n2', properties: {} },
+        { id: 'e2', source: 'n2', target: 'n3', properties: {} },
+        { id: 'e3', source: 'n3', target: 'n4', properties: {} }
+    ]
+});
+
 /** New model with a gateway, a conditional event and documentation */
 const sampleModel = () => {
-    const model = new DiagramModel(newModel());
+    const model = new DiagramModel(withInitEvent());
     model.setProperty(null, 'documentation', 'Approval <process> & more');
     const gateway = model.addGateway('n3');
     const submit = model.getOutgoing(gateway.id)[0].target;
@@ -26,7 +42,7 @@ const withoutPositions = json => ({
 });
 
 test('export writes the exporter and the Imixs configuration', () => {
-    const root = parseXML(toBPMN(new DiagramModel(newModel()).toJSON()));
+    const root = parseXML(toBPMN(new DiagramModel(withInitEvent()).toJSON()));
     assert.equal(localName(root.name), 'definitions');
     assert.equal(attribute(root, 'exporter'), EXPORTER);
     const items = childElements(childElements(root, 'extensionElements')[0], 'item');
@@ -37,7 +53,7 @@ test('export writes the exporter and the Imixs configuration', () => {
 });
 
 test('the model type item is written once after a reimport', () => {
-    const xml = toBPMN(fromBPMN(toBPMN(new DiagramModel(newModel()).toJSON())));
+    const xml = toBPMN(fromBPMN(toBPMN(new DiagramModel(withInitEvent()).toJSON())));
     const root = parseXML(xml);
     const typeItems = childElements(childElements(root, 'extensionElements')[0], 'item')
         .filter(item => attribute(item, 'name') === MODEL_TYPE_ITEM);
@@ -45,7 +61,7 @@ test('the model type item is written once after a reimport', () => {
 });
 
 test('export maps node types to BPMN elements with Imixs ids', () => {
-    const root = parseXML(toBPMN(new DiagramModel(newModel()).toJSON()));
+    const root = parseXML(toBPMN(new DiagramModel(withInitEvent()).toJSON()));
     const process = childElements(root, 'process')[0];
     const names = childElements(process).map(child => localName(child.name));
     assert.deepEqual(names, ['documentation', 'startEvent', 'intermediateCatchEvent', 'task', 'endEvent',
@@ -85,7 +101,7 @@ test('import of an exported model restores the model', () => {
 
 /** An exported model with another exporter, optionally without the model type item */
 const exportedBy = (exporter, withType = true) => {
-    let xml = toBPMN(new DiagramModel(newModel()).toJSON()).replace(`exporter="${EXPORTER}"`, `exporter="${exporter}"`);
+    let xml = toBPMN(new DiagramModel(withInitEvent()).toJSON()).replace(`exporter="${EXPORTER}"`, `exporter="${exporter}"`);
     if (!withType) {
         xml = xml.replace(/<imixs:item name="workflow\.type"[\s\S]*?<\/imixs:item>/, '');
         assert.ok(!xml.includes(MODEL_TYPE_ITEM), 'fixture: model type item not removed');
@@ -105,7 +121,7 @@ test('models of other modelers without the model type item are rejected', () => 
 });
 
 test('unsupported BPMN elements are rejected', () => {
-    const xml = toBPMN(new DiagramModel(newModel()).toJSON())
+    const xml = toBPMN(new DiagramModel(withInitEvent()).toJSON())
         .replace('<bpmn2:endEvent', '<bpmn2:parallelGateway id="x"/><bpmn2:endEvent');
     assert.throws(() => fromBPMN(xml), /'parallelGateway' is not supported/);
 });
@@ -116,7 +132,7 @@ const editedInOpenBPMN = () => {
         assert.ok(xml.includes(search), `fixture: '${search}' not found`);
         return xml.replace(search, replacement);
     };
-    let xml = toBPMN(new DiagramModel(newModel()).toJSON());
+    let xml = toBPMN(new DiagramModel(withInitEvent()).toJSON());
     xml = replace(xml, 'targetNamespace="http://www.imixs.org/bpmn2">',
         'targetNamespace="http://www.imixs.org/bpmn2" xmlns:open-bpmn="http://open-bpmn.org/XMLSchema">');
     xml = replace(xml, '<bpmn2:extensionElements>',
@@ -172,7 +188,7 @@ test('passed through content survives editing and repeated saving', () => {
 });
 
 test('several processes are rejected', () => {
-    const xml = toBPMN(new DiagramModel(newModel()).toJSON())
+    const xml = toBPMN(new DiagramModel(withInitEvent()).toJSON())
         .replace('<bpmn2:process id="process_1"', '<bpmn2:process id="process_2"/><bpmn2:process id="process_1"');
     assert.throws(() => fromBPMN(xml), /several processes/);
 });
@@ -210,4 +226,65 @@ test('public events and events without messages write nothing extra', () => {
     const xml = toBPMN(newModel());
     assert.ok(!xml.includes('bpmn2:message'));
     assert.ok(!xml.includes('workflow.public'));
+});
+
+test('a new model without init event is exported as start → task', () => {
+    const root = parseXML(toBPMN(new DiagramModel(newModel()).toJSON()));
+    const process = childElements(root, 'process')[0];
+    const names = childElements(process).map(child => localName(child.name));
+    assert.deepEqual(names, ['documentation', 'startEvent', 'task', 'endEvent', 'sequenceFlow', 'sequenceFlow']);
+    const restored = fromBPMN(toBPMN(new DiagramModel(newModel()).toJSON()));
+    assert.deepEqual(new DiagramModel(restored).validate(), []);
+});
+
+/** An exported model with a form data object and its association, as Open-BPMN writes them */
+const withForm = () => {
+    let xml = toBPMN(new DiagramModel(withInitEvent()).toJSON());
+    xml = xml.replace('</bpmn2:process>',
+        '<bpmn2:dataObject id="data_1" imixs:datatype="form-data" name="Form"><bpmn2:documentation id="doc_data_1"><![CDATA[<imixs-form/>]]></bpmn2:documentation></bpmn2:dataObject>' +
+        '<bpmn2:association id="association_1" sourceRef="data_1" targetRef="n3"/></bpmn2:process>');
+    // Open-BPMN uses its own shape ids, also for our task
+    xml = xml.replace('id="BPMNShape_n3"', 'id="BPMNShape_x7Q"');
+    xml = xml.replace('</bpmndi:BPMNPlane>',
+        '<bpmndi:BPMNShape bpmnElement="data_1" id="BPMNShape_data"><dc:Bounds height="50.0" width="35.0" x="240.0" y="130.0"/></bpmndi:BPMNShape>' +
+        '<bpmndi:BPMNEdge bpmnElement="association_1" id="BPMNEdge_association" sourceElement="BPMNShape_data" targetElement="BPMNShape_x7Q">' +
+        '<di:waypoint x="257.0" y="130.0"/><di:waypoint x="257.0" y="90.0"/></bpmndi:BPMNEdge></bpmndi:BPMNPlane>');
+    return xml;
+};
+
+test('forms and other passed through elements keep their shapes in the diagram interchange', () => {
+    const xml = toBPMN(fromBPMN(withForm()));
+    const root = parseXML(xml);
+    const process = childElements(root, 'process')[0];
+    assert.equal(childElements(process, 'dataObject').length, 1);
+    assert.equal(childElements(process, 'association').length, 1);
+
+    const plane = childElements(childElements(root, 'BPMNDiagram')[0], 'BPMNPlane')[0];
+    const shape = childElements(plane, 'BPMNShape').find(s => attribute(s, 'bpmnElement') === 'data_1');
+    // Kept where it was, not moved by the auto layout
+    assert.deepEqual(childElements(shape, 'Bounds')[0].attributes, { height: '50.0', width: '35.0', x: '240.0', y: '130.0' });
+    const edge = childElements(plane, 'BPMNEdge').find(e => attribute(e, 'bpmnElement') === 'association_1');
+    assert.equal(childElements(edge, 'waypoint').length, 2);
+    // The edge refers to the shape we generate for the task
+    assert.equal(attribute(edge, 'targetElement'), 'BPMNShape_n3');
+    assert.equal(attribute(edge, 'sourceElement'), 'BPMNShape_data');
+    // Our own elements get exactly one generated shape each
+    assert.equal(childElements(plane, 'BPMNShape').filter(s => attribute(s, 'bpmnElement') === 'n3').length, 1);
+});
+
+test('kept diagram interchange is not duplicated by repeated saving', () => {
+    const once = toBPMN(fromBPMN(withForm()));
+    const twice = toBPMN(fromBPMN(once));
+    assert.equal(twice, once);
+});
+
+test('other flow elements are rejected, data and annotations are passed through', () => {
+    for (const name of ['inclusiveGateway', 'subProcess', 'userTask', 'boundaryEvent']) {
+        const xml = toBPMN(new DiagramModel(withInitEvent()).toJSON())
+            .replace('<bpmn2:endEvent', `<bpmn2:${name} id="x"/><bpmn2:endEvent`);
+        assert.throws(() => fromBPMN(xml), new RegExp(`'${name}' is not supported`));
+    }
+    const xml = toBPMN(new DiagramModel(withInitEvent()).toJSON())
+        .replace('</bpmn2:process>', '<bpmn2:textAnnotation id="note_1"><bpmn2:text>Hint</bpmn2:text></bpmn2:textAnnotation></bpmn2:process>');
+    assert.ok(toBPMN(fromBPMN(xml)).includes('<bpmn2:text>Hint</bpmn2:text>'));
 });
