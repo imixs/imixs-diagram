@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toBPMN, fromBPMN, newModel, EXPORTER, MODEL_TYPE_ITEM, META_MODEL_TYPE } from '../src/bpmn.js';
+import { toBPMN, fromBPMN, newModel, EXPORTER } from '../src/bpmn.js';
 import { parseXML, childElements, attribute, textContent, localName } from '../src/xml.js';
 import { DiagramModel } from '../src/model.js';
 
@@ -47,17 +47,10 @@ test('export writes the exporter and the Imixs configuration', () => {
     assert.equal(attribute(root, 'exporter'), EXPORTER);
     const items = childElements(childElements(root, 'extensionElements')[0], 'item');
     const names = items.map(item => attribute(item, 'name'));
-    assert.deepEqual(names, ['txtworkflowmodelversion', 'txtplugins', 'txtfieldmapping', MODEL_TYPE_ITEM]);
-    assert.equal(childElements(items[1], 'value').length, 10);
-    assert.equal(textContent(childElements(items[3], 'value')[0]), META_MODEL_TYPE);
-});
-
-test('the model type item is written once after a reimport', () => {
-    const xml = toBPMN(fromBPMN(toBPMN(new DiagramModel(withInitEvent()).toJSON())));
-    const root = parseXML(xml);
-    const typeItems = childElements(childElements(root, 'extensionElements')[0], 'item')
-        .filter(item => attribute(item, 'name') === MODEL_TYPE_ITEM);
-    assert.equal(typeItems.length, 1);
+    assert.deepEqual(names, ['txtworkflowmodelversion', 'txtplugins', 'txtfieldmapping']);
+    const plugins = childElements(items[1], 'value').map(textContent);
+    assert.equal(plugins.length, 10);
+    assert.ok(plugins.includes('org.imixs.workflow.engine.plugins.MetaWorkflowPlugin'));
 });
 
 test('export maps node types to BPMN elements with Imixs ids', () => {
@@ -99,24 +92,31 @@ test('import of an exported model restores the model', () => {
     assert.deepEqual(withoutPositions(restored), withoutPositions(model.toJSON()));
 });
 
-/** An exported model with another exporter, optionally without the model type item */
-const exportedBy = (exporter, withType = true) => {
+/**
+ * An exported model with another exporter. The MetaWorkflowPlugin is replaced
+ * by the given plugin class name (null removes it).
+ */
+const exportedBy = (exporter, metaPlugin = 'org.imixs.workflow.engine.plugins.MetaWorkflowPlugin') => {
     let xml = toBPMN(new DiagramModel(withInitEvent()).toJSON()).replace(`exporter="${EXPORTER}"`, `exporter="${exporter}"`);
-    if (!withType) {
-        xml = xml.replace(/<imixs:item name="workflow\.type"[\s\S]*?<\/imixs:item>/, '');
-        assert.ok(!xml.includes(MODEL_TYPE_ITEM), 'fixture: model type item not removed');
-    }
+    const pluginValue = /<imixs:value><!\[CDATA\[org\.imixs\.workflow\.engine\.plugins\.MetaWorkflowPlugin\]\]><\/imixs:value>/;
+    assert.ok(pluginValue.test(xml), 'fixture: MetaWorkflowPlugin not found');
+    xml = xml.replace(pluginValue, metaPlugin ? `<imixs:value><![CDATA[${metaPlugin}]]></imixs:value>` : '');
     return xml;
 };
 
-test('models of Open-BPMN and models with the model type item are accepted', () => {
-    assert.doesNotThrow(() => fromBPMN(exportedBy('org.openbpmn', false)));
-    assert.doesNotThrow(() => fromBPMN(exportedBy('any.modeler', true)));
+test('models with the MetaWorkflowPlugin are accepted - the exporter is ignored', () => {
+    assert.doesNotThrow(() => fromBPMN(exportedBy('org.openbpmn')));
+    assert.doesNotThrow(() => fromBPMN(exportedBy('any.modeler')));
+    // the package of the plugin class is not relevant
+    assert.doesNotThrow(() => fromBPMN(exportedBy('any.modeler', 'com.example.MetaWorkflowPlugin')));
 });
 
-test('models of other modelers without the model type item are rejected', () => {
-    assert.throws(() => fromBPMN(exportedBy('org.eclipse.bpmn2.modeler.core', false)),
-        /not a meta model \(exporter: org.eclipse.bpmn2.modeler.core\)/);
+test('models without the MetaWorkflowPlugin are rejected - the exporter is ignored', () => {
+    assert.throws(() => fromBPMN(exportedBy(EXPORTER, null)), /not a meta model/);
+    assert.throws(() => fromBPMN(exportedBy('org.openbpmn', null)), /not a meta model/);
+    // a core model is no meta model
+    assert.throws(() => fromBPMN(exportedBy('any.modeler', 'org.imixs.workflow.engine.plugins.CoreWorkflowPlugin')),
+        /not a meta model/);
     assert.throws(() => fromBPMN('<root/>'), /not a BPMN 2.0 model/);
 });
 
@@ -159,7 +159,7 @@ test('content edited in Open-BPMN is passed through unchanged', () => {
 
     assert.equal(attribute(root, 'open-bpmn'), 'http://open-bpmn.org/XMLSchema');
     const items = childElements(childElements(root, 'extensionElements')[0], 'item').map(item => attribute(item, 'name'));
-    assert.deepEqual(items, ['txtworkflowmodelversion', 'txtplugins', 'txtfieldmapping', MODEL_TYPE_ITEM, 'txtcustom']);
+    assert.deepEqual(items, ['txtworkflowmodelversion', 'txtplugins', 'txtfieldmapping', 'txtcustom']);
     const message = childElements(root, 'message')[0];
     assert.equal(textContent(childElements(message, 'documentation')[0]), 'Hello <b>World</b>');
 

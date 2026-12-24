@@ -6,12 +6,12 @@ import { routeEdge } from './router.js';
  * BPMN 2.0 import and export of meta models, executable by the
  * Imixs-Workflow engine.
  *
- * A meta model is marked by the Imixs item 'workflow.type=meta' in its
- * definitions. The item is always written on export. On import, a file is
- * accepted if it carries this item or was written by this editor or by
- * Open-BPMN - so a model created in Open-BPMN becomes a meta model when it
- * is saved here. The diagram interchange part (DI) is ignored on import,
- * the auto layout is applied instead. On export, DI is generated from the
+ * A meta model is identified by the plugin class MetaWorkflowPlugin in its
+ * plugin list (Imixs item 'txtplugins' of the definitions) - the package of
+ * the class is not relevant. On import, only meta models are accepted - the
+ * modeler a file was created with (attribute 'exporter') is ignored. The
+ * diagram interchange part (DI) is ignored on import, the auto layout is
+ * applied instead. On export, DI is generated from the
  * auto layout with the default sizes of Open-BPMN, so the file can still be
  * viewed there.
  *
@@ -21,16 +21,11 @@ import { routeEdge } from './router.js';
 /** Value of the 'exporter' attribute written by this editor. */
 export const EXPORTER = 'imixs.meta.diagram';
 
-/** Exporters whose files are accepted on import even without the model type item. */
-export const ACCEPTED_EXPORTERS = [EXPORTER, 'org.openbpmn'];
-
 /**
- * Imixs item of the definitions declaring the model type. It is always
- * written with the value META_MODEL_TYPE: the engine distinguishes meta models
- * from core models by this item, not by the exporter.
+ * Class name of the plugin identifying a meta model. The plugin list entry is
+ * matched by its simple class name, the package is not relevant.
  */
-export const MODEL_TYPE_ITEM = 'workflow.type';
-export const META_MODEL_TYPE = 'meta';
+export const META_WORKFLOW_PLUGIN = 'MetaWorkflowPlugin';
 
 /** Version written to 'exporterVersion'. */
 export const EXPORTER_VERSION = '0.0.1';
@@ -132,7 +127,7 @@ export function toBPMN(model) {
     const isConditional = edge => typeOf(edge.source) === 'gateway' &&
         model.edges.some(e => e.target === edge.source && typeOf(e.source) === 'event');
 
-    const items = [...imixsItems(MODEL_ITEMS, properties, value => value !== undefined), modelTypeItem()];
+    const items = imixsItems(MODEL_ITEMS, properties, value => value !== undefined);
 
     // Meta workflow messages: events refer to a bpmn2:message by its name. Messages
     // of the loaded file are kept unchanged (e.g. with documentation), missing ones are added.
@@ -210,16 +205,15 @@ export function toBPMN(model) {
  *
  * @param {string} xml
  * @returns {{type:string, properties:object, nodes:object[], edges:object[]}} JSON model
- * @throws {Error} if the file is not a meta model written by this exporter
+ * @throws {Error} if the file is not a meta model (no MetaWorkflowPlugin)
  */
 export function fromBPMN(xml) {
     const root = parseXML(xml);
     if (localName(root.name) !== 'definitions') {
         throw new Error('The file is not a BPMN 2.0 model.');
     }
-    const exporter = attribute(root, 'exporter');
-    if (!isMetaModel(root) && !ACCEPTED_EXPORTERS.includes(exporter)) {
-        throw new Error(`The BPMN model is not a meta model (exporter: ${exporter || 'unknown'}). ` +
+    if (!isMetaModel(root)) {
+        throw new Error(`The BPMN model is not a meta model (the plugin list contains no ${META_WORKFLOW_PLUGIN}). ` +
             'It can only be opened in a BPMN modeler such as Open-BPMN.');
     }
     const processes = childElements(root, 'process');
@@ -235,11 +229,7 @@ export function fromBPMN(xml) {
     const extensions = [];
     for (const extension of childElements(root, 'extensionElements')) {
         for (const child of childElements(extension)) {
-            const isItem = localName(child.name) === 'item';
-            if (isItem && attribute(child, 'name') === MODEL_TYPE_ITEM) {
-                continue; // always written by toBPMN()
-            }
-            const key = isItem ? MODEL_ITEMS[attribute(child, 'name')] : undefined;
+            const key = localName(child.name) === 'item' ? MODEL_ITEMS[attribute(child, 'name')] : undefined;
             if (key) {
                 const values = childElements(child, 'value').map(textContent);
                 properties[key] = key === 'version' ? values[0] || '' : values;
@@ -427,21 +417,19 @@ function readEventMessages(properties, messageNames) {
     }
 }
 
-/** The item that hides an event from users. */
-/** The model type item marking the file as a meta model. */
-function modelTypeItem() {
-    return element('imixs:item', { name: MODEL_TYPE_ITEM, type: 'xs:string' },
-        [element('imixs:value', {}, [{ cdata: META_MODEL_TYPE }])]);
-}
-
-/** Returns true if the definitions element carries the item workflow.type=meta. */
+/**
+ * Returns true if the plugin list of the definitions element contains the
+ * MetaWorkflowPlugin - in any package.
+ */
 function isMetaModel(root) {
     return childElements(root, 'extensionElements')
         .flatMap(extension => childElements(extension, 'item'))
-        .some(item => attribute(item, 'name') === MODEL_TYPE_ITEM &&
-            childElements(item, 'value').map(textContent)[0]?.trim() === META_MODEL_TYPE);
+        .filter(item => attribute(item, 'name') === 'txtplugins')
+        .flatMap(item => childElements(item, 'value').map(textContent))
+        .some(plugin => plugin.trim().split('.').pop() === META_WORKFLOW_PLUGIN);
 }
 
+/** The item that hides an event from users. */
 function publicItem() {
     return element('imixs:item', { name: PUBLIC_ITEM, type: 'xs:boolean' },
         [element('imixs:value', {}, [{ text: 'false' }])]);
